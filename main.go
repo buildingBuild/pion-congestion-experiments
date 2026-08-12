@@ -11,13 +11,13 @@ const defaultTextMessage = "Hello from Peer A"
 
 func main() {
 	if len(os.Args) > 1 {
-		selection := os.Args[1]
-		message := strings.Join(os.Args[2:], " ")
-		if message == "" {
-			message = defaultTextMessage
+		selection, options, err := parseCommandLine(os.Args[1:])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Error:", err)
+			os.Exit(1)
 		}
 
-		if err := runSelection(selection, message); err != nil {
+		if err := runSelection(selection, options); err != nil {
 			fmt.Fprintln(os.Stderr, "Error:", err)
 			os.Exit(1)
 		}
@@ -48,39 +48,45 @@ func runMenu() {
 			return
 		}
 
-		message := defaultTextMessage
-		if selection == "1" || strings.EqualFold(selection, "text") {
+		options := defaultExperimentOptions()
+		if isTextSelection(selection) {
 			fmt.Print("Message from Peer A: ")
 			if !scanner.Scan() {
 				return
 			}
 			if enteredMessage := strings.TrimSpace(scanner.Text()); enteredMessage != "" {
-				message = enteredMessage
+				options.textMessage = enteredMessage
+			}
+		}
+		if isMediaSelection(selection) {
+			if err := promptForMediaOptions(scanner, selection, &options); err != nil {
+				fmt.Println("Error:", err)
+				continue
 			}
 		}
 
-		if err := runSelection(selection, message); err != nil {
+		if err := runSelection(selection, options); err != nil {
 			fmt.Println("Error:", err)
 		}
 	}
 }
 
-func runSelection(selection, message string) error {
+func runSelection(selection string, options experimentOptions) error {
 	switch strings.ToLower(strings.TrimSpace(selection)) {
 	case "1", "text":
-		return runTextExperiment(message)
+		return runTextExperiment(options.textMessage)
 	case "2", "audio":
-		return runAudioExperiment()
+		return runAudioExperiment(options.mediaDuration)
 	case "3", "video":
-		return runVideoExperiment()
+		return runVideoExperiment(options)
 	case "4", "all":
-		if err := runTextExperiment(message); err != nil {
+		if err := runTextExperiment(options.textMessage); err != nil {
 			return fmt.Errorf("text experiment: %w", err)
 		}
-		if err := runAudioExperiment(); err != nil {
+		if err := runAudioExperiment(options.mediaDuration); err != nil {
 			return fmt.Errorf("audio experiment: %w", err)
 		}
-		if err := runVideoExperiment(); err != nil {
+		if err := runVideoExperiment(options); err != nil {
 			return fmt.Errorf("video experiment: %w", err)
 		}
 		return nil

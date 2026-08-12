@@ -56,6 +56,7 @@ func printMediaMetrics(
 	config mediaExperimentConfig,
 	sampleCount int,
 	applicationBytes uint64,
+	finalPayloadBytes int,
 	duration time.Duration,
 	readCounters *mediaReadCounters,
 	peerATransportBefore transportSnapshot,
@@ -68,6 +69,19 @@ func printMediaMetrics(
 	fmt.Printf("  Codec: %s\n", config.codec.MimeType)
 	fmt.Printf("  Duration: %s\n", duration.Round(time.Millisecond))
 	fmt.Printf("  Samples written by Peer A: %d / %s\n", sampleCount, formatBytes(applicationBytes))
+	if config.kind == "video" {
+		if config.payloadStepBytes == 0 {
+			fmt.Printf("  Video payload per sample: %d B (fixed)\n", config.payloadBytes)
+		} else {
+			fmt.Printf(
+				"  Video payload per sample: %d B initially -> %d B finally (+%d B every %s)\n",
+				config.payloadBytes,
+				finalPayloadBytes,
+				config.payloadStepBytes,
+				config.payloadStepInterval,
+			)
+		}
+	}
 	fmt.Printf(
 		"  Peer A WebRTC transport sent: %s\n",
 		formatBytes(transportBytesSent),

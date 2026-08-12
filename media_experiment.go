@@ -9,14 +9,15 @@ import (
 	"github.com/pion/webrtc/v4/pkg/media"
 )
 
-const mediaExperimentDuration = 2 * time.Second
-
 type mediaExperimentConfig struct {
-	name           string
-	kind           string
-	codec          webrtc.RTPCodecCapability
-	sampleDuration time.Duration
-	payloadBytes   int
+	name                string
+	kind                string
+	codec               webrtc.RTPCodecCapability
+	sampleDuration      time.Duration
+	duration            time.Duration
+	payloadBytes        int
+	payloadStepBytes    int
+	payloadStepInterval time.Duration
 }
 
 type mediaReadCounters struct {
@@ -24,7 +25,7 @@ type mediaReadCounters struct {
 	bytes   atomic.Uint64
 }
 
-func runAudioExperiment() error {
+func runAudioExperiment(duration time.Duration) error {
 	return runMediaExperiment(mediaExperimentConfig{
 		name: "Audio",
 		kind: "audio",
@@ -34,11 +35,12 @@ func runAudioExperiment() error {
 			Channels:  1,
 		},
 		sampleDuration: 20 * time.Millisecond,
+		duration:       duration,
 		payloadBytes:   160,
 	})
 }
 
-func runVideoExperiment() error {
+func runVideoExperiment(options experimentOptions) error {
 	return runMediaExperiment(mediaExperimentConfig{
 		name: "Video",
 		kind: "video",
@@ -46,13 +48,23 @@ func runVideoExperiment() error {
 			MimeType:  webrtc.MimeTypeVP8,
 			ClockRate: 90000,
 		},
-		sampleDuration: time.Second / 30,
-		payloadBytes:   4000,
+		sampleDuration:      time.Second / 30,
+		duration:            options.mediaDuration,
+		payloadBytes:        options.videoStartBytes,
+		payloadStepBytes:    options.videoStepBytes,
+		payloadStepInterval: options.videoStepInterval,
 	})
 }
 
 func runMediaExperiment(config mediaExperimentConfig) error {
 	fmt.Printf("\n=== %s transfer: Peer A -> Peer B ===\n", config.name)
+	if config.duration < config.sampleDuration {
+		return fmt.Errorf(
+			"%s duration must be at least %s",
+			config.kind,
+			config.sampleDuration,
+		)
+	}
 
 	peers, err := newPeerPair()
 	if err != nil {
@@ -99,24 +111,42 @@ func runMediaExperiment(config mediaExperimentConfig) error {
 	}
 
 	peerATransportBefore := collectTransportSnapshot(peers.peerA)
-	sampleCount := int(mediaExperimentDuration / config.sampleDuration)
-	payload := make([]byte, config.payloadBytes)
+	payloadBytes := config.payloadBytes
+	payload := make([]byte, payloadBytes)
+	sampleCount := 0
+	applicationBytes := uint64(0)
 	startedAt := time.Now()
 	ticker := time.NewTicker(config.sampleDuration)
+	defer ticker.Stop()
+	finished := time.NewTimer(config.duration)
+	defer finished.Stop()
+	nextPayloadIncrease := config.payloadStepInterval
 
-	for sampleNumber := 0; sampleNumber < sampleCount; sampleNumber++ {
-		<-ticker.C
-		fillPayload(payload, sampleNumber, config.kind)
+sendLoop:
+	for {
+		select {
+		case <-ticker.C:
+			elapsed := time.Since(startedAt)
+			for config.payloadStepBytes > 0 && elapsed >= nextPayloadIncrease {
+				payloadBytes += config.payloadStepBytes
+				payload = make([]byte, payloadBytes)
+				nextPayloadIncrease += config.payloadStepInterval
+				fmt.Printf("Peer A increased video payload to %d bytes per sample\n", payloadBytes)
+			}
 
-		if err := localTrack.WriteSample(media.Sample{
-			Data:     payload,
-			Duration: config.sampleDuration,
-		}); err != nil {
-			ticker.Stop()
-			return fmt.Errorf("Peer A write %s sample: %w", config.kind, err)
+			fillPayload(payload, sampleCount, config.kind)
+			if err := localTrack.WriteSample(media.Sample{
+				Data:     payload,
+				Duration: config.sampleDuration,
+			}); err != nil {
+				return fmt.Errorf("Peer A write %s sample: %w", config.kind, err)
+			}
+			sampleCount++
+			applicationBytes += uint64(len(payload))
+		case <-finished.C:
+			break sendLoop
 		}
 	}
-	ticker.Stop()
 	transferDuration := time.Since(startedAt)
 
 	select {
@@ -130,7 +160,8 @@ func runMediaExperiment(config mediaExperimentConfig) error {
 		peers,
 		config,
 		sampleCount,
-		uint64(sampleCount*config.payloadBytes),
+		applicationBytes,
+		payloadBytes,
 		transferDuration,
 		&readCounters,
 		peerATransportBefore,
