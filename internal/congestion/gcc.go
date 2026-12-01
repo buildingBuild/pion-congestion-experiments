@@ -26,11 +26,12 @@ func (c *gccController) AddStream(info *interceptor.StreamInfo, writer intercept
 }
 
 func (c *gccController) WriteRTCP(packets []rtcp.Packet, attributes interceptor.Attributes) error {
+	// Pion v0.1.45 counts TWCC padding as loss; trim only the estimator input.
 	normalized := make([]rtcp.Packet, len(packets))
 	copy(normalized, packets)
 	for i, packet := range packets {
 		if feedback, ok := packet.(*rtcp.TransportLayerCC); ok {
-			view := feedback
+			view := trimTWCCPadding(feedback)
 			normalized[i] = view
 			if view.PacketStatusCount > 0 {
 				lost := 0
