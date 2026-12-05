@@ -13,6 +13,7 @@ var csvHeader = []string{
 	"target_sending_rate_mbps", "actual_sending_rate_mbps", "receiving_throughput_mbps",
 	"rtt_ms", "rtt_source", "jitter_ms", "packet_loss_percent", "packets_lost",
 	"packets_sent", "packets_received", "twcc_feedback_reports", "controller_decision",
+	"frames_generated", "frames_sent", "frames_skipped", "frame_skip_reason",
 }
 
 type csvLog struct {
@@ -52,6 +53,8 @@ func (log *csvLog) Write(sample Sample) error {
 		optionalNumber(sample.RTTMillis), sample.RTTSource, optionalNumber(sample.JitterMillis), optionalNumber(sample.LossPercent),
 		strconv.FormatInt(sample.LostPackets, 10), strconv.FormatUint(sample.SentPackets, 10),
 		strconv.FormatUint(sample.ReceivedPackets, 10), strconv.FormatUint(sample.FeedbackReports, 10), sample.Decision,
+		strconv.FormatUint(sample.Frames.Generated, 10), strconv.FormatUint(sample.Frames.Sent, 10),
+		strconv.FormatUint(sample.Frames.Skipped, 10), sample.Frames.SkipReason,
 	})
 }
 

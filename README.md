@@ -44,6 +44,8 @@ CLI flags. In `all` mode, controller, source, and CSV options apply to video.
 | `-max-bitrate` | `5000000` | Maximum effective target, bits/s |
 | `-metrics-every` | `500ms` | Video sampling interval; at least `10ms` |
 | `-csv` | disabled | New metrics file; existing files are rejected |
+| `-frame-skipping` | false | Skip overdue synthetic frames with fixed/GCC control |
+| `-frame-latency-budget` | `100ms` | Maximum allowed frame schedule delay; must be positive |
 | `-nack-retries` | `2` | Maximum NACK requests per missing packet in fixed/GCC mode; `1..10` |
 | `-video-source` | `synthetic` | `synthetic` or `file` |
 | `-video-file` | none | Local MP4 path; selects `file` unless source is explicitly set |
@@ -54,6 +56,25 @@ Synthetic fixed/GCC modes derive sample size from the target. Payload size flags
 (`-video-start-bytes`, `-video-step-bytes`, `-video-step-every`) require the
 synthetic source with the legacy controller. Controlled bitrate bounds must
 satisfy `100000 <= min <= initial <= max <= 100000000`.
+
+Enable frame skipping for synthetic fixed/GCC runs:
+
+```sh
+go run . video -controller gcc -duration 10s -frame-skipping -frame-latency-budget 100ms
+```
+
+Each scheduled frame has a deadline equal to its scheduled time plus the latency
+budget. After a blocked send, expired frame slots are skipped before allocating
+payloads. Generation resumes at the next eligible slot. Skipping advances RTP
+time without sending packets or introducing sequence gaps. It does not cancel
+packets already being transmitted, predict transmission completion, or guarantee
+end-to-end latency. MP4 and legacy-mode skipping are rejected.
+
+Live output, the final summary, and CSVs include cumulative `frames_generated`,
+`frames_sent`, and `frames_skipped` counts. Sent means successfully submitted to
+Pion, not confirmed receiver delivery. Skip events report lateness, budget, and
+`latency_budget_exceeded`; `frame_skip_reason` retains the last skip reason and
+is empty before any skip. Skipping is disabled by default.
 
 ## Local MP4 input
 

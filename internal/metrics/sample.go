@@ -2,7 +2,13 @@ package metrics
 
 import "time"
 
+type FrameStats struct {
+	Generated, Sent, Skipped uint64
+	SkipReason               string
+}
+
 type Sample struct {
+	Frames                                             FrameStats
 	Timestamp                                          time.Time
 	Elapsed, Interval                                  time.Duration
 	Phase, Controller                                  string

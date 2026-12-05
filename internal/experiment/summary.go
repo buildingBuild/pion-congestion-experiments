@@ -60,6 +60,7 @@ func printMediaMetrics(
 	fmt.Fprintf(output, "  Duration: %s\n", result.duration.Round(time.Millisecond))
 	fmt.Fprintf(output, "  Samples written by Peer A: %d / %s\n", result.samples, formatBytes(result.payloadBytes))
 	if config.kind == "video" {
+		fmt.Fprintf(output, "  Frames: generated=%d sent=%d skipped=%d skip_reason=%s (sent means submitted to Pion)\n", result.frames.Generated, result.frames.Sent, result.frames.Skipped, result.frames.SkipReason)
 		if config.videoOptions != nil && config.videoOptions.Video.Source == FileVideo {
 			fmt.Fprintln(output, "  Video payload: intact VP8 frames converted from MP4")
 			if path := config.videoOptions.Video.RecordPath; path != "" {

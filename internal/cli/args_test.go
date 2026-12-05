@@ -58,3 +58,28 @@ func TestFileSourceArguments(t *testing.T) {
 		t.Fatalf("file options were not parsed: %+v", config.Video)
 	}
 }
+
+func TestFrameSkippingArguments(t *testing.T) {
+	for _, controller := range []string{"fixed", "gcc"} {
+		_, config, err := parseArgs([]string{"video", "-controller", controller, "-frame-skipping", "-frame-latency-budget", "75ms"})
+		if err != nil || !config.Video.FrameSkipping || config.Video.FrameLatencyBudget != 75*time.Millisecond {
+			t.Fatalf("frame skipping: %+v %v", config, err)
+		}
+	}
+	_, config, err := parseArgs([]string{"video"})
+	if err != nil || config.Video.FrameSkipping {
+		t.Fatal("frame skipping should default to disabled")
+	}
+	for _, args := range [][]string{
+		{"video", "-frame-skipping"},
+		{"video", "-controller", "gcc", "-video-file", "clip.mp4", "-frame-skipping"},
+		{"video", "-controller", "fixed", "-frame-latency-budget", "0s"},
+		{"video", "-controller", "fixed", "-frame-latency-budget", "-1ms"},
+		{"audio", "-frame-skipping"},
+		{"text", "-frame-latency-budget", "10ms"},
+	} {
+		if _, _, err := parseArgs(args); err == nil {
+			t.Fatalf("accepted %v", args)
+		}
+	}
+}

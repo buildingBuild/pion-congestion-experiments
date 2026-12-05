@@ -16,6 +16,7 @@ type Config struct {
 }
 
 type Sampler struct {
+	frames           FrameStats
 	controller       string
 	estimator        cc.BandwidthEstimator
 	observer         *Observer
@@ -44,6 +45,8 @@ func NewSampler(config Config, controller string, estimator cc.BandwidthEstimato
 	return sampler, nil
 }
 
+func (s *Sampler) SetFrameStats(frames FrameStats) { s.frames = frames }
+
 func (s *Sampler) Start(now time.Time) {
 	s.startedAt, s.previousAt = now, now
 	if s.estimator != nil {
@@ -67,6 +70,7 @@ func (s *Sampler) Sample(sender, receiver *webrtc.PeerConnection, phase string) 
 		sample.Elapsed.Seconds(), sample.Controller, sample.Phase, optionalNumber(sample.TargetMbps), sample.SentMbps,
 		optionalNumber(sample.ReceivedMbps), optionalNumber(sample.RTTMillis), optionalNumber(sample.JitterMillis),
 		optionalNumber(sample.LossPercent), sample.FeedbackReports, sample.Decision)
+	fmt.Fprintf(s.output, "  Frames: generated=%d sent=%d skipped=%d skip_reason=%s\n", sample.Frames.Generated, sample.Frames.Sent, sample.Frames.Skipped, sample.Frames.SkipReason)
 	if s.csv != nil {
 		return s.csv.Write(sample)
 	}
@@ -81,6 +85,7 @@ func (s *Sampler) read(sender, receiver *webrtc.PeerConnection, phase string) (S
 	received := ReadRTP(receiver, "video")
 	now := time.Now()
 	sample := Sample{
+		Frames:    s.frames,
 		Timestamp: now, Elapsed: now.Sub(s.startedAt), Interval: now.Sub(s.previousAt),
 		Phase: phase, Controller: s.controller, LostPackets: received.LostPackets,
 		SentPackets: sent.Packets, ReceivedPackets: received.Packets, FeedbackReports: s.observer.FeedbackReports(),
