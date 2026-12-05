@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/pion/webrtc/v4"
+	"github.com/pion/webrtc/v4/pkg/media"
 
 	"github.com/buildingBuild/pion-congestion-experiments/internal/metrics"
 	"github.com/buildingBuild/pion-congestion-experiments/internal/video"
@@ -27,6 +28,7 @@ type mediaConfig struct {
 }
 
 type sendResult struct {
+	frames           metrics.FrameStats
 	samples          int
 	payloadBytes     uint64
 	finalSampleBytes int
@@ -70,6 +72,12 @@ func (s *mediaSession) send(config mediaConfig) (sendResult, error) {
 	}
 	result := sendResult{finalSampleBytes: config.payloadBytes}
 	startedAt := time.Now()
+	schedule := frameSchedule{interval: config.sampleInterval, next: config.sampleInterval}
+	skipping := config.videoOptions != nil && config.videoOptions.Video.FrameSkipping
+	if skipping {
+		schedule.enabled = true
+		schedule.budget = config.videoOptions.Video.FrameLatencyBudget
+	}
 	var metricsTicks <-chan time.Time
 	if s.sampler != nil {
 		s.sampler.Start(startedAt)
@@ -90,6 +98,23 @@ sendLoop:
 			if elapsed >= config.duration {
 				break sendLoop
 			}
+			if skipping {
+				oldest := schedule.next
+				_, skipped, ready := schedule.take(elapsed)
+				if skipped > 0 {
+					result.frames.Skipped += uint64(skipped)
+					result.frames.SkipReason = "latency_budget_exceeded"
+					s.frames = result.frames
+					fmt.Fprintf(s.output, "Skipped %d synthetic frame(s): reason=latency_budget_exceeded lateness=%s budget=%s\n", skipped, elapsed-oldest, schedule.budget)
+					// Empty samples advance RTP time without emitting packets or sequence gaps.
+					if err := s.track.local.WriteSample(media.Sample{Duration: time.Duration(skipped) * config.sampleInterval}); err != nil {
+						return result, fmt.Errorf("advance skipped frame time: %w", err)
+					}
+				}
+				if !ready {
+					continue
+				}
+			}
 			sample, err := source.ReadSample(elapsed)
 			if errors.Is(err, io.EOF) {
 				break sendLoop
@@ -97,6 +122,8 @@ sendLoop:
 			if err != nil {
 				return result, fmt.Errorf("read media source: %w", err)
 			}
+			result.frames.Generated++
+			s.frames = result.frames
 			payload := sample.Data
 			if s.controller == nil && config.payloadStepBytes > 0 && len(payload) != result.finalSampleBytes {
 				fmt.Fprintf(s.output, "Peer A increased video payload to %d bytes per sample\n", len(payload))
@@ -105,6 +132,8 @@ sendLoop:
 				return result, fmt.Errorf("Peer A write %s sample: %w", config.kind, err)
 			}
 			result.samples++
+			result.frames.Sent++
+			s.frames = result.frames
 			result.payloadBytes += uint64(len(payload))
 			result.finalSampleBytes = len(payload)
 		case <-metricsTicks:

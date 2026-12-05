@@ -36,6 +36,8 @@ func parseArgs(arguments []string) (experiment.Mode, experiment.Config, error) {
 	flags.StringVar(&config.Video.Source, "video-source", config.Video.Source, "video source: synthetic or file")
 	flags.StringVar(&config.Video.InputPath, "video-file", "", "local MP4 input; selects file source unless video-source is explicit")
 	flags.BoolVar(&config.Video.Loop, "video-loop", false, "repeat the file until duration ends")
+	flags.BoolVar(&config.Video.FrameSkipping, "frame-skipping", false, "skip synthetic video frames that exceed their schedule latency budget (fixed/gcc)")
+	flags.DurationVar(&config.Video.FrameLatencyBudget, "frame-latency-budget", config.Video.FrameLatencyBudget, "maximum synthetic frame schedule delay when skipping is enabled")
 	flags.StringVar(&config.Video.RecordPath, "record-video", "", "save received file-source video as a new IVF file")
 
 	if err := flags.Parse(arguments[1:]); err != nil {
@@ -45,15 +47,21 @@ func parseArgs(arguments []string) (experiment.Mode, experiment.Config, error) {
 	config.Video.Source = strings.ToLower(strings.TrimSpace(config.Video.Source))
 	sourceExplicit := false
 	flags.Visit(func(f *flag.Flag) {
+		if !includesVideo(mode) && (f.Name == "frame-skipping" || f.Name == "frame-latency-budget") {
+			err = fmt.Errorf("frame-skipping options require video or all mode")
+		}
 		if f.Name == "video-source" {
 			sourceExplicit = true
 		}
 	})
+	if err != nil {
+		return "", experiment.Config{}, err
+	}
 	if config.Video.InputPath != "" && !sourceExplicit {
 		config.Video.Source = experiment.FileVideo
 	}
 	if !includesVideo(mode) && (config.Controller.Mode != "legacy" || config.Metrics.CSVPath != "" ||
-		config.Video.Source != experiment.SyntheticVideo || config.Video.InputPath != "" || config.Video.RecordPath != "" || config.Video.Loop) {
+		config.Video.FrameSkipping || config.Video.Source != experiment.SyntheticVideo || config.Video.InputPath != "" || config.Video.RecordPath != "" || config.Video.Loop) {
 		return "", experiment.Config{}, fmt.Errorf("controller, video source, and recording options require video or all mode")
 	}
 	var conflictingFlag string

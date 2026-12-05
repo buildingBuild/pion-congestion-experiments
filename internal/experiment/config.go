@@ -43,6 +43,8 @@ type VideoConfig struct {
 	PayloadStepBytes    int
 	PayloadStepInterval time.Duration
 	NACKRequests        int
+	FrameSkipping       bool
+	FrameLatencyBudget  time.Duration
 }
 
 func DefaultConfig() Config {
@@ -55,6 +57,7 @@ func DefaultConfig() Config {
 			PayloadStepBytes:    1000,
 			PayloadStepInterval: time.Second,
 			NACKRequests:        2,
+			FrameLatencyBudget:  100 * time.Millisecond,
 		},
 		Controller: congestion.Config{
 			Mode:           congestion.Legacy,
@@ -67,6 +70,12 @@ func DefaultConfig() Config {
 }
 
 func (c Config) Validate() error {
+	if c.Video.FrameLatencyBudget <= 0 {
+		return fmt.Errorf("frame-latency-budget must be greater than zero")
+	}
+	if c.Video.FrameSkipping && (c.Video.Source != SyntheticVideo || c.Controller.Mode == congestion.Legacy) {
+		return fmt.Errorf("frame-skipping requires synthetic video with fixed or gcc control")
+	}
 	switch c.Video.Source {
 	case SyntheticVideo:
 		if c.Video.InputPath != "" || c.Video.Loop || c.Video.RecordPath != "" {

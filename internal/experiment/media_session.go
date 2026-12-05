@@ -19,6 +19,7 @@ type mediaSession struct {
 	controller cc.BandwidthEstimator
 	sampler    *metrics.Sampler
 	output     io.Writer
+	frames     metrics.FrameStats
 }
 
 func newMediaSession(config mediaConfig, output io.Writer) (*mediaSession, error) {
@@ -65,6 +66,7 @@ func (s *mediaSession) sample(phase string) error {
 	if s.sampler == nil {
 		return nil
 	}
+	s.sampler.SetFrameStats(s.frames)
 	return s.sampler.Sample(s.peers.sender, s.peers.receiver, phase)
 }
 
