@@ -1,21 +1,22 @@
-package main
+package experiment
 
 import (
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
 	"github.com/pion/webrtc/v4"
 )
 
-func runTextExperiment(message string) error {
-	fmt.Println("\n=== Text transfer: Peer A -> Peer B ===")
+func runText(message string, output io.Writer) error {
+	fmt.Fprintln(output, "\n=== Text transfer: Peer A -> Peer B ===")
 
 	if strings.TrimSpace(message) == "" {
-		message = defaultTextMessage
+		message = defaultMessage
 	}
 
-	peers, err := newPeerPair()
+	peers, err := newPeerPair(output)
 	if err != nil {
 		return err
 	}
@@ -26,12 +27,12 @@ func runTextExperiment(message string) error {
 	peerBChannelReady := make(chan *webrtc.DataChannel, 1)
 	callbackErrors := make(chan error, 1)
 
-	peers.peerB.OnDataChannel(func(peerBDataChannel *webrtc.DataChannel) {
-		fmt.Println("Peer B received data channel:", peerBDataChannel.Label())
+	peers.receiver.OnDataChannel(func(peerBDataChannel *webrtc.DataChannel) {
+		fmt.Fprintln(output, "Peer B received data channel:", peerBDataChannel.Label())
 		peerBChannelReady <- peerBDataChannel
 
 		peerBDataChannel.OnMessage(func(received webrtc.DataChannelMessage) {
-			fmt.Println("Peer B received:", string(received.Data))
+			fmt.Fprintln(output, "Peer B received:", string(received.Data))
 
 			reply := fmt.Sprintf("ACK from Peer B: received %d bytes", len(received.Data))
 			if err := peerBDataChannel.SendText(reply); err != nil {
@@ -43,13 +44,13 @@ func runTextExperiment(message string) error {
 		})
 	})
 
-	peerADataChannel, err := peers.peerA.CreateDataChannel("Syntra text experiment", nil)
+	peerADataChannel, err := peers.sender.CreateDataChannel("Syntra text experiment", nil)
 	if err != nil {
 		return fmt.Errorf("Peer A create data channel: %w", err)
 	}
 
 	peerADataChannel.OnOpen(func() {
-		fmt.Println("Peer A data channel opened")
+		fmt.Fprintln(output, "Peer A data channel opened")
 		channelOpened <- struct{}{}
 	})
 	peerADataChannel.OnMessage(func(received webrtc.DataChannelMessage) {
@@ -78,7 +79,7 @@ func runTextExperiment(message string) error {
 		return fmt.Errorf("Peer A timed out waiting for Peer B's acknowledgement")
 	}
 	roundTripTime := time.Since(startedAt)
-	fmt.Println("Peer A received:", reply)
+	fmt.Fprintln(output, "Peer A received:", reply)
 
 	var peerBDataChannel *webrtc.DataChannel
 	select {
@@ -87,7 +88,7 @@ func runTextExperiment(message string) error {
 		return fmt.Errorf("Peer B data channel was not available")
 	}
 
-	printTextMetrics(peers, peerADataChannel, peerBDataChannel, roundTripTime)
+	printTextMetrics(output, peers, peerADataChannel, peerBDataChannel, roundTripTime)
 	return nil
 }
 
